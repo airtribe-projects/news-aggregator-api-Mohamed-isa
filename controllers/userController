@@ -1,0 +1,189 @@
+const bcrypt = require('bcrypt');
+const jwt = require('jsonwebtoken');
+const users = require('../data/users');
+
+const isValidEmail = (email) => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+};
+
+// Register
+const registerUser = async (req, res) => {
+    try {
+        const {
+            name,
+            email,
+            password,
+            preferences
+        } = req.body;
+
+        // Required fields
+        if (!name || !email || !password) {
+            return res.status(400).json({
+                message: 'Name, email and password are required'
+            });
+        }
+
+        // Email validation
+        if (!isValidEmail(email)) {
+            return res.status(400).json({
+                message: 'Invalid email format'
+            });
+        }
+
+        // Password validation
+        if (password.length < 6) {
+            return res.status(400).json({
+                message: 'Password must be at least 6 characters'
+            });
+        }
+
+        // Preferences must be an array if provided
+        if (
+            preferences !== undefined &&
+            !Array.isArray(preferences)
+        ) {
+            return res.status(400).json({
+                message: 'Preferences must be an array'
+            });
+        }
+
+        // Check existing user
+        const existingUser = users.find(
+            user => user.email === email
+        );
+
+        if (existingUser) {
+            return res.status(400).json({
+                message: 'User already exists'
+            });
+        }
+
+        // Hash password
+        const hashedPassword = await bcrypt.hash(
+            password,
+            10
+        );
+
+        const newUser = {
+            id: users.length + 1,
+            name,
+            email,
+            password: hashedPassword,
+            preferences: preferences || []
+        };
+
+        users.push(newUser);
+
+        return res.status(200).json({
+            message: 'User registered successfully'
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        return res.status(500).json({
+            message: 'Registration failed'
+        });
+    }
+};
+
+// Login
+const loginUser = async (req, res) => {
+    try {
+        const {
+            email,
+            password
+        } = req.body;
+
+        if (!email || !password) {
+            return res.status(400).json({
+                message: 'Email and password are required'
+            });
+        }
+
+        const user = users.find(
+            user => user.email === email
+        );
+
+        if (!user) {
+            return res.status(401).json({
+                message: 'Invalid email or password'
+            });
+        }
+
+        // Compare plain password with hashed password
+        const isPasswordValid = await bcrypt.compare(
+            password,
+            user.password
+        );
+
+        if (!isPasswordValid) {
+            return res.status(401).json({
+                message: 'Invalid email or password'
+            });
+        }
+
+        // Generate JWT
+        const token = jwt.sign(
+            {
+                id: user.id,
+                email: user.email
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: '1h'
+            }
+        );
+
+        return res.status(200).json({
+            token
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        return res.status(500).json({
+            message: 'Login failed'
+        });
+    }
+};
+
+// GET preferences
+const getPreferences = (req, res) => {
+    return res.status(200).json({
+        preferences: req.user.preferences
+    });
+};
+
+// PUT preferences
+const updatePreferences = (req, res) => {
+    try {
+        const { preferences } = req.body;
+
+        if (!Array.isArray(preferences)) {
+            return res.status(400).json({
+                message: 'Preferences must be an array'
+            });
+        }
+
+        req.user.preferences = preferences;
+
+        return res.status(200).json({
+            message: 'Preferences updated successfully',
+            preferences: req.user.preferences
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            message: 'Failed to update preferences'
+        });
+    }
+};
+
+module.exports = {
+    registerUser,
+    loginUser,
+    getPreferences,
+    updatePreferences
+};
